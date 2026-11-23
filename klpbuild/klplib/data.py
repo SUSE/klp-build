@@ -116,8 +116,8 @@ def __cs_is_missing_data(cs):
     for arch in cs.archs:
         try:
             cs.find_obj_path(arch, AffectedModule.VMLINUX)
-        except AssertionError:
-            # Assert triggered: vmlinux was not found
+        except FileNotFoundError:
+            # vmlinux was not found
             return True
     return False
 

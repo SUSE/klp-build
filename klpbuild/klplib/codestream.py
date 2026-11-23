@@ -498,12 +498,21 @@ class Codestream:
         # name will only contain the name, otherwise it will contain the path
         # to the module.
         mod_path = self.get_mod_path(arch)
-        with open(Path(mod_path, "modules.order")) as f:
+        order_file = Path(mod_path, "modules.order")
+        if not order_file.is_file():
+            raise self.__binary_not_found(order_file)
+
+        with open(order_file) as f:
             obj_match = re.search(rf"([\w\/\-]+\/{mod})\.ko", f.read())
             if not obj_match:
                 raise RuntimeError(f"{self.full_cs_name()}-{arch} ({self.kernel}): Module not found: {mod}")
 
         return Path(obj_match.group(1))
+
+    @staticmethod
+    def __binary_not_found(path):
+        """Return the error for a kernel binary missing at ``path``."""
+        return FileNotFoundError(f"{path} not found. Run 'klp-build data --download' to download it.")
 
     def __search_obj_in_dir(self, fdir, fname):
         file_path = list(fdir.glob(f"{fname}.*"))
@@ -512,8 +521,13 @@ class Codestream:
         if len(file_path) == 0:
             file_path = list(fdir.glob(f"{fname}"))
 
+        if not file_path:
+            raise self.__binary_not_found(Path(fdir, fname))
+
         # Make sure that we don't find duplicated files
-        assert len(file_path) == 1
+        if len(file_path) > 1:
+            raise RuntimeError(f"Found multiple matches for {Path(fdir, fname)}: {file_path}")
+
         return file_path[0]
 
     def find_obj_path(self, arch, mod):
@@ -545,8 +559,6 @@ class Codestream:
             fpath = Path(self.get_mod_path(arch), self.get_mod_file_path(arch, mod))
 
         fmod = self.__search_obj_in_dir(fpath.parent, fpath.name)
-
-        assert fmod.exists(), f"Module {str(fmod)} doesn't exists. Aborting"
 
         resolved = fmod.relative_to(get_datadir(arch))
         if mod_obj:

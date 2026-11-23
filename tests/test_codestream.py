@@ -162,3 +162,11 @@ def test_check_symbol_archs_skips_given_arch(monkeypatch):
 
     assert sorted(checked) == ["s390x", "x86_64"]
     assert set(ret) == {"s390x", "x86_64"}
+
+
+def test_find_obj_path_missing_vmlinux(monkeypatch, tmp_path):
+    monkeypatch.setattr("klpbuild.klplib.codestream.get_datadir", lambda arch="": tmp_path / arch)
+
+    cs = Codestream("15.7u5", kernel="6.4.0-150700.53.19")
+    with pytest.raises(FileNotFoundError, match="klp-build data --download"):
+        cs.find_obj_path("x86_64", "vmlinux")
