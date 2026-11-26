@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only # # Copyright (C) 2021-2024 SUSE
 # Author: Marcos Paulo de Souza
 
+import contextlib
 import inspect
 import logging
 from types import SimpleNamespace
@@ -296,3 +297,36 @@ def test_setup_warns_unsupported_module_once_per_arch(klp_data, monkeypatch, tmp
     # Once per arch (2) for each codestream, not for each of the 2 files
     assert caplog.text.count(f"15.4u0 (5.14.21-150400.24.1): {warning}") == 2
     assert caplog.text.count(f"15.5u0 (5.14.21-150400.24.1): {warning}") == 2
+
+
+def test_setup_requires_codestreams_covered_after_archs(monkeypatch):
+    # The codestreams must be in klp_data only for the architectures that are
+    # affected by the livepatch, so the check comes after dropping the others.
+    calls = []
+    codestreams = ["cs"]
+
+    monkeypatch.setattr(setup_plugin, "setup_codestreams", lambda lp_name, data: codestreams)
+    monkeypatch.setattr(setup_plugin, "setup_manual", lambda *args: calls.append("manual"))
+    monkeypatch.setattr(setup_plugin, "setup_archs", lambda cs: calls.append("archs"))
+    monkeypatch.setattr(setup_plugin, "require_covered", lambda cs: calls.append(("covered", cs)))
+    monkeypatch.setattr(setup_plugin, "setup_project_files", lambda *args: calls.append("files"))
+    monkeypatch.setattr(setup_plugin, "data_lock", lambda: contextlib.nullcontext())
+
+    setup_plugin.run("bsc_test", None, True, ["x86_64"], None, "CONFIG_FOO", "foo", None,
+                     None, None, False)
+
+    assert calls == ["manual", "archs", ("covered", codestreams), "files"]
+
+    # An uncovered codestream stops the setup before the project files are created
+    calls.clear()
+
+    def uncovered(cs):
+        raise RuntimeError("not in symbols.db")
+
+    monkeypatch.setattr(setup_plugin, "require_covered", uncovered)
+
+    with pytest.raises(RuntimeError, match="symbols.db"):
+        setup_plugin.run("bsc_test", None, True, ["x86_64"], None, None, None, None,
+                         None, None, False)
+
+    assert calls == ["archs"]

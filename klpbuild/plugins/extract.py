@@ -31,7 +31,7 @@ from klpbuild.klplib.kernel import (
     abort_patch, create_lp_branch, delete_lp_branch, apply_patch,
 )
 from klpbuild.klplib.klpr_macros import ALL_MACROS as KLPR_MACROS
-from klpbuild.klplib.symbol_checker import klp_data_dir, klp_data_in_use
+from klpbuild.klplib.symbol_checker import klp_data_dir, klp_data_in_use, require_covered
 from klpbuild.klplib.templ import generate_livepatches
 
 PLUGIN_CMD = "extract"
@@ -916,6 +916,8 @@ def start_extract(lp_name, lp_filter, no_patches, avoid_ext, klp_ccp_arch):
         else:
             logging.error("No codestreams found")
         sys.exit(1)
+
+    require_covered(working_cs)
 
     # Make it perform better by spawning a process function per
     # cs/file/funcs tuple, instead of spawning a thread per codestream

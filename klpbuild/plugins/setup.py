@@ -18,7 +18,7 @@ from klpbuild.klplib.codestreams_data import (
     store_codestreams,
 )
 from klpbuild.klplib.supported import get_supported_codestreams
-from klpbuild.klplib.symbol_checker import get_symbol_checker, klp_data_in_use
+from klpbuild.klplib.symbol_checker import get_symbol_checker, klp_data_in_use, require_covered
 from klpbuild.klplib.templ import generate_commit_msg_file
 from klpbuild.klplib.utils import data_lock
 from klpbuild.plugins.scan import scan
@@ -127,6 +127,11 @@ def run(lp_name, lp_filter, no_check, archs, cve, conf, module, file_funcs,
                      conf_mod_file_funcs)
 
     setup_archs(codestreams)
+
+    # Only the architectures affected by the livepatch matter, so check them
+    # once the others were dropped from the codestreams.
+    require_covered(codestreams)
+
     with data_lock():
         setup_project_files(lp_name, codestreams, full_checks)
 
