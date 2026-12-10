@@ -12,7 +12,7 @@ import pytest
 from klpbuild.klplib import symbol_checker
 from klpbuild.klplib.symbol_checker import (ElfSymbolChecker, KlpDataSymbolChecker,
                                             SymbolCheckError, get_symbol_checker,
-                                            klp_data_in_use, klp_data_uncovered,
+                                            klp_data_dir, klp_data_in_use, klp_data_uncovered,
                                             require_covered, warn_uncovered)
 
 
@@ -347,3 +347,19 @@ def test_warn_uncovered_elf_backend(caplog):
     with caplog.at_level(logging.WARNING):
         warn_uncovered([FakeCS()])
     assert "--also-binaries" in caplog.text
+
+
+def test_klp_data_dir_when_found_in_data_dir(klp_data, monkeypatch):
+    klp_data.needs_data_dir = True
+    monkeypatch.setattr(symbol_checker, "get_datadir", lambda arch=None: Path("/data"))
+
+    assert klp_data_dir() == "/data"
+
+
+@pytest.mark.usefixtures("klp_data")
+def test_klp_data_dir_when_found_through_klp_data_dir():
+    assert klp_data_dir() is None
+
+
+def test_klp_data_dir_elf_backend():
+    assert klp_data_dir() is None

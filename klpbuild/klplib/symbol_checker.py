@@ -495,3 +495,16 @@ def require_covered(cs_list):
 def klp_data_in_use():
     """Return whether the symbols are checked with klp_data, and not with the ELF objects."""
     return _klp_data_source() is not None
+
+
+def klp_data_dir():
+    """
+    Return the directory symbols.db was found in when it isn't $KLP_DATA_DIR,
+    but the data_dir of klp-build. Return None if it was found through
+    $KLP_DATA_DIR, or if klp_data is not in use.
+
+    Tools sharing symbols.db with klp-build, like klp-ccp, only look in
+    $KLP_DATA_DIR, so they must be pointed to this directory.
+    """
+    source = _klp_data_source()
+    return source.data_dir if source else None
