@@ -7,7 +7,6 @@ import logging
 import shutil
 
 from klpbuild.klplib.affected_file import AffectedModule
-from klpbuild.klplib.symbol_checker import warn_uncovered
 from klpbuild.klplib.utils import classify_codestreams_str, data_lock, ARCHS
 from klpbuild.klplib.ibs import download_cs_rpms, verify_rpm
 from klpbuild.klplib.config import get_user_path
@@ -70,22 +69,13 @@ def cleanup_obsolete_data(valid_codestreams):
 
 
 
-def download_missing_cs_data(codestreams, also_binaries=True):
-    # Check all the requested codestreams, not only the ones that are going to
-    # be downloaded: klp_data is needed for the ones that already have data too.
-    warn_uncovered(codestreams)
-
+def download_missing_cs_data(codestreams, also_binaries=False):
     cs_to_download = __get_cs_missing_data(codestreams, also_binaries)
     if cs_to_download:
-        __download_cs_data(cs_to_download, also_binaries)
+        download_cs_data(cs_to_download, also_binaries)
 
 
-def download_cs_data(codestreams, also_binaries=True):
-    warn_uncovered(codestreams)
-    __download_cs_data(codestreams, also_binaries)
-
-
-def __download_cs_data(codestreams, also_binaries):
+def download_cs_data(codestreams, also_binaries=False):
     with data_lock(writer=True):
         logging.info("Download the necessary data from the following codestreams: %s",
                      classify_codestreams_str(codestreams))

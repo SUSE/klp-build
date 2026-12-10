@@ -108,7 +108,7 @@ def get_project_names(osc, lp_name, lp_filter):
     return natsorted(names, key=itemgetter(1))
 
 
-def get_cs_packages(cs_list, dest, also_binaries=True):
+def get_cs_packages(cs_list, dest, also_binaries=False):
     """
     Return the list of the kernel rpms to download for cs_list.
 
@@ -287,7 +287,7 @@ def extract_rpms(data: RPMData, total: int):
                  data.cs.full_cs_name(), data.rpm)
 
 
-def download_cs_rpms(cs_list, also_binaries=True):
+def download_cs_rpms(cs_list, also_binaries=False):
     dest = get_datadir()/"kernel-rpms"
     dest.mkdir(exist_ok=True, parents=True)
 

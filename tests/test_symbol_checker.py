@@ -338,7 +338,12 @@ def test_warn_uncovered_klp_data(klp_data, caplog):
 
 
 def test_warn_uncovered_elf_backend(caplog):
-    # Nothing to cover: the ELF checks parse the kernel binaries
+    # The ELF checks need the kernel binaries: ask for them, unless they are
+    # being downloaded
+    with caplog.at_level(logging.WARNING):
+        warn_uncovered([FakeCS()], also_binaries=True)
+    assert caplog.text == ""
+
     with caplog.at_level(logging.WARNING):
         warn_uncovered([FakeCS()])
-    assert caplog.text == ""
+    assert "--also-binaries" in caplog.text

@@ -18,7 +18,7 @@ from klpbuild.klplib.codestreams_data import (
     store_codestreams,
 )
 from klpbuild.klplib.supported import get_supported_codestreams
-from klpbuild.klplib.symbol_checker import get_symbol_checker
+from klpbuild.klplib.symbol_checker import get_symbol_checker, klp_data_in_use
 from klpbuild.klplib.templ import generate_commit_msg_file
 from klpbuild.klplib.utils import data_lock
 from klpbuild.plugins.scan import scan
@@ -206,7 +206,9 @@ def setup_codestreams(lp_name, data):
                                                     data["archs"],
                                                     utils.get_workdir(lp_name),
                                                     data.get("extra_patches", []),
-                                                    commits=data.get("commits", []))
+                                                    commits=data.get("commits", []),
+                                                    # The ELF checks need the kernel binaries
+                                                    also_binaries=not klp_data_in_use())
 
     # Add new codestreams names to the already existing list, skipping
     # duplicates

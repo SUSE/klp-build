@@ -465,10 +465,18 @@ def _cs_names(cs_list):
     return ", ".join(cs.full_cs_name() for cs in cs_list)
 
 
-def warn_uncovered(cs_list):
+def warn_uncovered(cs_list, also_binaries=False):
     """
     Warn if the codestreams of ``cs_list`` can't be checked with klp_data.
+    ``also_binaries`` tells that the kernel binaries are being downloaded, so
+    there's no need to ask for them if klp_data is not in use.
     """
+    if not klp_data_in_use():
+        if not also_binaries:
+            logging.warning("klp_data is not in use. The ELF checks need the kernel binaries: "
+                            "pass --also-binaries to download them.")
+        return
+
     uncovered = klp_data_uncovered(cs_list)
     if uncovered:
         logging.warning("%s.", _not_covered(_cs_names(uncovered)))

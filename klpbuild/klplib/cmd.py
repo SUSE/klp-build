@@ -30,6 +30,16 @@ def add_arg_lp_filter(parentparser, mandatory=False):
     )
 
 
+def add_arg_also_binaries(parentparser):
+    parentparser.add_argument(
+        "--also-binaries",
+        required=False,
+        action="store_true",
+        help="Also download the kernel binaries (vmlinux and modules), that are not"
+             " needed when the symbols are checked with klp_data. Required for the ELF checks"
+    )
+
+
 def create_parser() -> argparse.ArgumentParser:
     parentparser = argparse.ArgumentParser(add_help=True)
     sub = parentparser.add_subparsers(dest="cmd")

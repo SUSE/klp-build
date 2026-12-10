@@ -49,7 +49,7 @@ def test_packages_without_binaries(monkeypatch):
     names = [r.rpm for r in get_cs_packages([cs], Path("random"), also_binaries=False)]
     assert names == rpms[1:]
 
-    names = [r.rpm for r in get_cs_packages([cs], Path("random"))]
+    names = [r.rpm for r in get_cs_packages([cs], Path("random"), also_binaries=True)]
     assert names == rpms
 
 

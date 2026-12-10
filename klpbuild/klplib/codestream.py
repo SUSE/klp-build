@@ -512,7 +512,7 @@ class Codestream:
     @staticmethod
     def __binary_not_found(path):
         """Return the error for a kernel binary missing at ``path``."""
-        return FileNotFoundError(f"{path} not found. Run 'klp-build data --download' to download it.")
+        return FileNotFoundError(f"{path} not found. Run 'klp-build data --download --also-binaries' to download it.")
 
     def __search_obj_in_dir(self, fdir, fname):
         file_path = list(fdir.glob(f"{fname}.*"))

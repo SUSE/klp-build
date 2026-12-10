@@ -17,6 +17,7 @@ from klpbuild.klplib.analysis import (
     filter_unsupported_kmodules,
     filter_unset_configs,
 )
+from klpbuild.klplib.cmd import add_arg_also_binaries
 from klpbuild.klplib.supported import get_supported_codestreams
 from klpbuild.klplib.data import download_missing_cs_data
 from klpbuild.klplib.ksrc import get_patches
@@ -66,14 +67,15 @@ def register_argparser(subparser):
         action="store_true",
         help="SLE specific. Download missing codestreams data"
     )
+    add_arg_also_binaries(args)
 
 
-def run(cve, conf, lp_filter, download, commits=None):
+def run(cve, conf, lp_filter, download, also_binaries=False, commits=None):
     if not cve and not commits:
         scan_bugzilla()
         return
 
-    scan(cve, conf, lp_filter, download, commits=commits)
+    scan(cve, conf, lp_filter, download, commits=commits, also_binaries=also_binaries)
 
 
 def scan_bugzilla():
@@ -146,7 +148,8 @@ def scan_job(bug, cve):
     return result
 
 
-def scan(cve, conf, lp_filter, download, archs=None, savedir=None, extra_patches=None, commits=None):
+def scan(cve, conf, lp_filter, download, archs=None, savedir=None, extra_patches=None, commits=None,
+         also_binaries=False):
     if archs is None:
         archs = utils.ARCHS
     if extra_patches is None:
@@ -172,7 +175,7 @@ def scan(cve, conf, lp_filter, download, archs=None, savedir=None, extra_patches
     # Download also if conf is set, because the codestreams data are needed to
     # check for the configuration entry of each codestreams.
     if conf or download:
-        download_missing_cs_data(affected_cs)
+        download_missing_cs_data(affected_cs, also_binaries)
 
     # Automated patch analysis phase. Not compatible with --conf.
     conf_not_set = []

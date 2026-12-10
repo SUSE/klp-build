@@ -168,5 +168,5 @@ def test_find_obj_path_missing_vmlinux(monkeypatch, tmp_path):
     monkeypatch.setattr("klpbuild.klplib.codestream.get_datadir", lambda arch="": tmp_path / arch)
 
     cs = Codestream("15.7u5", kernel="6.4.0-150700.53.19")
-    with pytest.raises(FileNotFoundError, match="klp-build data --download"):
+    with pytest.raises(FileNotFoundError, match="--also-binaries"):
         cs.find_obj_path("x86_64", "vmlinux")
