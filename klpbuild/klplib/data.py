@@ -7,6 +7,7 @@ import logging
 import shutil
 
 from klpbuild.klplib.affected_file import AffectedModule
+from klpbuild.klplib.symbol_checker import warn_uncovered
 from klpbuild.klplib.utils import classify_codestreams_str, data_lock, ARCHS
 from klpbuild.klplib.ibs import download_cs_rpms, verify_rpm
 from klpbuild.klplib.config import get_user_path
@@ -69,17 +70,26 @@ def cleanup_obsolete_data(valid_codestreams):
 
 
 
-def download_missing_cs_data(codestreams):
-    cs_to_download = __get_cs_missing_data(codestreams)
+def download_missing_cs_data(codestreams, also_binaries=True):
+    # Check all the requested codestreams, not only the ones that are going to
+    # be downloaded: klp_data is needed for the ones that already have data too.
+    warn_uncovered(codestreams)
+
+    cs_to_download = __get_cs_missing_data(codestreams, also_binaries)
     if cs_to_download:
-        download_cs_data(cs_to_download)
+        __download_cs_data(cs_to_download, also_binaries)
 
 
-def download_cs_data(codestreams):
+def download_cs_data(codestreams, also_binaries=True):
+    warn_uncovered(codestreams)
+    __download_cs_data(codestreams, also_binaries)
+
+
+def __download_cs_data(codestreams, also_binaries):
     with data_lock(writer=True):
         logging.info("Download the necessary data from the following codestreams: %s",
                      classify_codestreams_str(codestreams))
-        download_cs_rpms(codestreams)
+        download_cs_rpms(codestreams, also_binaries=also_binaries)
         logging.info("Done.")
 
 
@@ -109,11 +119,19 @@ def verify_all_rpms():
             logging.info("All RPMs passed verification")
 
 
-def __cs_is_missing_data(cs):
+def __cs_is_missing_data(cs, also_binaries):
     '''
-    Verify that the vmlinux for each supported arch exists.
+    Verify that the devel packages are extracted for each supported arch. The
+    Module.symvers of the kernel obj dir comes with them. If also_binaries is
+    set, the vmlinux of the base kernel package must exist too.
     '''
     for arch in cs.archs:
+        if not (cs.get_obj_dir(arch) / "Module.symvers").is_file():
+            return True
+
+        if not also_binaries:
+            continue
+
         try:
             cs.find_obj_path(arch, AffectedModule.VMLINUX)
         except FileNotFoundError:
@@ -122,5 +140,5 @@ def __cs_is_missing_data(cs):
     return False
 
 
-def __get_cs_missing_data(codestreams):
-    return [cs for cs in codestreams if __cs_is_missing_data(cs)]
+def __get_cs_missing_data(codestreams, also_binaries):
+    return [cs for cs in codestreams if __cs_is_missing_data(cs, also_binaries)]
