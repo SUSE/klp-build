@@ -41,6 +41,8 @@ class FakeKlpData:
         # Only found with an explicit data_dir, like with KLP_DATA_DIR unset
         self.needs_data_dir = False
         self.data_dir = None
+        # Modules missing from the targets, like with a broken symbols.db
+        self.missing_modules = set()
 
     def KlpData(self, data_dir=None):
         if self.needs_data_dir and data_dir is None:
@@ -50,7 +52,7 @@ class FakeKlpData:
 
     def check_module(self, module):
         # symbols.db stores the module names with underscores, like the kernel
-        if module and "-" in module:
+        if module and "-" in module or module in self.missing_modules:
             raise self.ModuleNotFoundError(module)
 
     def get_sym(self, cs, arch, symbol, module=None, clones=False):

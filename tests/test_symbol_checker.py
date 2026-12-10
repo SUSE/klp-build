@@ -11,7 +11,9 @@ import pytest
 
 from klpbuild.klplib import symbol_checker
 from klpbuild.klplib.symbol_checker import (ElfSymbolChecker, KlpDataSymbolChecker,
-                                            SymbolCheckError, get_symbol_checker)
+                                            SymbolCheckError, get_symbol_checker,
+                                            klp_data_in_use, klp_data_uncovered,
+                                            require_covered, warn_uncovered)
 
 
 class FakeSymtab:
@@ -32,6 +34,7 @@ class FakeElf:
 
 class FakeCS:
     kernel = "5.14.21-150400.24.1"
+    archs = ["x86_64"]
 
     def full_cs_name(self):
         return "15.4u0"
@@ -286,3 +289,56 @@ def test_get_symbol_checker_symbols_db_rejected(klp_data, monkeypatch, caplog):
         assert isinstance(get_symbol_checker(FakeCS()), ElfSymbolChecker)
 
     assert "klp_data failed to initialize (unsupported schema version)" in caplog.text
+
+
+def test_klp_data_uncovered(klp_data):
+    assert klp_data_uncovered([FakeCS()]) == []
+
+    klp_data.targets = ()
+    cs = FakeCS()
+    assert klp_data_uncovered([cs]) == [cs]
+
+    with pytest.raises(SymbolCheckError, match="Run 'klp-data pull' or 'klp-data sync'"):
+        require_covered([cs])
+
+
+def test_klp_data_uncovered_elf_backend():
+    # klp_data is not in use: nothing to report
+    assert klp_data_uncovered([FakeCS()]) is None
+    require_covered([FakeCS()])
+
+
+def test_require_covered_target_without_vmlinux(klp_data):
+    # klp-data stores vmlinux with the codestream and arch: symbols.db is broken
+    klp_data.missing_modules = {"vmlinux"}
+
+    with pytest.raises(SymbolCheckError, match="vmlinux is missing"):
+        require_covered([FakeCS()])
+
+
+@pytest.mark.usefixtures("klp_data")
+def test_klp_data_in_use():
+    assert klp_data_in_use()
+
+
+def test_klp_data_in_use_elf_backend():
+    assert not klp_data_in_use()
+
+
+def test_warn_uncovered_klp_data(klp_data, caplog):
+    with caplog.at_level(logging.WARNING):
+        warn_uncovered([FakeCS()])
+    assert caplog.text == ""
+
+    klp_data.targets = ()
+    with caplog.at_level(logging.WARNING):
+        warn_uncovered([FakeCS()])
+    assert "15.4u0: not found in klp_data symbols.db" in caplog.text
+    assert "Run 'klp-data pull' or 'klp-data sync'" in caplog.text
+
+
+def test_warn_uncovered_elf_backend(caplog):
+    # Nothing to cover: the ELF checks parse the kernel binaries
+    with caplog.at_level(logging.WARNING):
+        warn_uncovered([FakeCS()])
+    assert caplog.text == ""

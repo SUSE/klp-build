@@ -317,6 +317,24 @@ class KlpDataSymbolChecker(SymbolChecker):
         return [sym for sym in symbols
                 if not self.__defined_count(arch, sym, AffectedModule.VMLINUX)]
 
+    def is_covered(self, arch):
+        """
+        Return whether ``symbols.db`` covers the codestream and arch. The
+        symbol used for the lookup doesn't matter, only whether they're covered.
+        """
+        cs_name = self.cs.full_cs_name()
+        try:
+            self.db.get_sym(cs_name, arch, "printk", module=AffectedModule.VMLINUX)
+        except self.klp_data.TargetNotFoundError:
+            return False
+        except self.klp_data.ModuleNotFoundError as e:
+            # klp-data stores vmlinux together with the codestream and arch, so
+            # this means symbols.db is broken
+            raise SymbolCheckError(f"{cs_name} ({arch}): in klp_data symbols.db, but vmlinux is "
+                                   f"missing ({e}). {_populate_hint(cs_name)} to rebuild it.") from e
+
+        return True
+
 
 @dataclasses.dataclass
 class _KlpDataSource:
@@ -420,3 +438,52 @@ def get_symbol_checker(cs):
         return ElfSymbolChecker(cs)
 
     return KlpDataSymbolChecker(cs, source)
+
+
+def klp_data_uncovered(cs_list):
+    """
+    Return the codestreams of ``cs_list`` that klp_data can't answer for,
+    because they are not in ``symbols.db``. A codestream is uncovered if any of
+    its archs is missing.
+
+    Return None if klp_data is not the backend in use. Nothing is uncovered
+    in this case, since the ELF objects are parsed instead.
+    """
+    uncovered = []
+    for cs in cs_list:
+        checker = get_symbol_checker(cs)
+        if not isinstance(checker, KlpDataSymbolChecker):
+            return None
+
+        if not all(checker.is_covered(arch) for arch in cs.archs):
+            uncovered.append(cs)
+
+    return uncovered
+
+
+def _cs_names(cs_list):
+    return ", ".join(cs.full_cs_name() for cs in cs_list)
+
+
+def warn_uncovered(cs_list):
+    """
+    Warn if the codestreams of ``cs_list`` can't be checked with klp_data.
+    """
+    uncovered = klp_data_uncovered(cs_list)
+    if uncovered:
+        logging.warning("%s.", _not_covered(_cs_names(uncovered)))
+
+
+def require_covered(cs_list):
+    """
+    Raise SymbolCheckError if klp_data is the backend in use and the codestreams
+    of ``cs_list`` are not all in ``symbols.db``.
+    """
+    uncovered = klp_data_uncovered(cs_list)
+    if uncovered:
+        raise SymbolCheckError(f"{_not_covered(_cs_names(uncovered))}, or {_ELF_HINT}.")
+
+
+def klp_data_in_use():
+    """Return whether the symbols are checked with klp_data, and not with the ELF objects."""
+    return _klp_data_source() is not None
