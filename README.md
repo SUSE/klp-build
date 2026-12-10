@@ -80,6 +80,15 @@ ibs_workers=8
 make_jobs=16
 ```
 
+### **Symbol Checks**
+
+Symbol and module checks (is a symbol found in vmlinux or a module, is a module supported) are answered by one of two symbol backends:
+
+* **klp\_data**: queries the pre-synced `$KLP_DATA_DIR/symbols.db` through the `klp_data` Python bindings. It is much faster, and is used automatically when the bindings and `symbols.db` are available. The bindings are optional: they are provided by the klp-data project, and are not installed together with klp-build. Populate `symbols.db` with `klp-data pull` or `klp-data sync`. `symbols.db` is looked up in `$KLP_DATA_DIR` and, if it isn't there, in the `data_dir` of klp-build.
+* **ELF**: parses the kernel binaries with pyelftools. It is the fallback when `klp_data` is not available.
+
+Set `KLPBUILD_NO_KLP_DATA=1` to force the ELF backend (an empty value, `0`, `false` or `no` leaves klp_data enabled). The checks that a symbol can be livepatched (`setup --full-checks`) need the trace addresses of vmlinux, which are not in `symbols.db`, so they are only performed by the ELF backend.
+
 ## **Usage**
 
 ### **Synopsis**

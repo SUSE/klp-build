@@ -230,6 +230,8 @@ def setup_project_files(lp_name, codestreams, full_checks):
     # Setup the missing codestream info needed
     for cs in codestreams:
         syms_to_be_checked = {}
+        # The (module, arch) pairs already checked by __setup_check_mod
+        checked_mods = set()
 
         # Check if the files and symbols exist in the respective codestream directories
         for f, fdata in cs.files.copy().items():
@@ -250,7 +252,7 @@ def setup_project_files(lp_name, codestreams, full_checks):
             # get reworked to store per-arch values.
             for arch in sorted(archs, reverse=True):
                 mod = cs.get_file_mod(f, arch)
-                __setup_check_mod(cs, mod, arch)
+                __setup_check_mod(cs, mod, arch, checked_mods)
 
             # append the current symbols and module to any previously set ones.
             # Key by the module's bare name (not the AffectedModule itself) so
@@ -290,13 +292,15 @@ def __setup_check_file(cs, file):
                         cs.full_cs_name(), cs.kernel, ipa_f)
 
 
-def __setup_check_mod(cs, mod, arch):
+def __setup_check_mod(cs, mod, arch, checked_mods):
     # ``mod`` is an :class:`AffectedModule` returned by ``cs.get_file_mod()``.
-    # Skip if the on-disk path is already cached for this arch on this object;
-    # ``find_obj_path`` will populate the cache and the supportedness check
-    # only needs to fire once per (codestream, module, arch) tuple.
-    if mod.get_obj_path(arch):
+    # The supportedness check only needs to fire once per (codestream, module,
+    # arch) tuple, and ``checked_mods`` holds the pairs already checked for
+    # ``cs``. It's tracked here since the klp_data backend doesn't resolve,
+    # nor cache, the object paths.
+    if (mod.name, arch) in checked_mods:
         return
+    checked_mods.add((mod.name, arch))
 
     # Validate if the module being livepatched is supported or not
     if get_symbol_checker(cs).module_unsupported(arch, mod.name):

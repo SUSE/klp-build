@@ -3,9 +3,13 @@
 
 import inspect
 import logging
+from types import SimpleNamespace
+
 import pytest
 
+from klpbuild.plugins import setup as setup_plugin
 from klpbuild.plugins.setup import run as setup, setup_manual
+from klpbuild.klplib.affected_file import AffectedModule
 from klpbuild.klplib.codestream import Codestream
 from klpbuild.klplib import utils
 from tests.utils import get_codestreams_file
@@ -255,3 +259,40 @@ def test_find_obj_path():
     assert "usr/lib/modules/6.12.0-160000.5-default/kernel/net/bluetooth/bluetooth.ko.zst" == str(
         cs.find_obj_path("x86_64", "net/bluetooth/bluetooth")
     )
+
+
+def test_setup_warns_unsupported_module_once_per_arch(klp_data, monkeypatch, tmp_path, caplog):
+    """
+    The module check runs once per codestream, module and arch, whatever the
+    symbol backend, not once per affected file. It runs again for each
+    codestream, since a module can be supported in some codestreams only.
+    """
+    monkeypatch.setattr(setup_plugin.utils, "get_workdir", lambda lp_name: tmp_path)
+    monkeypatch.setattr(setup_plugin, "generate_commit_msg_file", lambda lp_name: None)
+    monkeypatch.setattr(setup_plugin, "store_codestreams", lambda lp_name, codestreams: None)
+
+    mod = AffectedModule("drivers/foo/unsupported")
+    fdata = SimpleNamespace(config_name="CONFIG_FOO", affected_symbols={"foo"})
+
+    def codestream(name):
+        return SimpleNamespace(
+            kernel="5.14.21-150400.24.1",
+            full_cs_name=lambda: name,
+            files={"drivers/foo/a.c": fdata, "drivers/foo/b.c": fdata},
+            configs={"CONFIG_FOO": SimpleNamespace(archs=lambda: ["x86_64", "s390x"])},
+            check_file_exists=lambda f: True,
+            get_ipa_file=lambda f: tmp_path / "ipa",
+            get_file_mod=lambda f, arch: mod,
+            check_symbol_archs=lambda *args: {},
+        )
+
+    # Both codestreams are in the klp_data fake
+    klp_data.targets = ("15.4u0", "15.5u0")
+
+    with caplog.at_level(logging.WARNING):
+        setup_plugin.setup_project_files("lp", [codestream("15.4u0"), codestream("15.5u0")], False)
+
+    warning = "Module drivers/foo/unsupported is not supported by SLE"
+    # Once per arch (2) for each codestream, not for each of the 2 files
+    assert caplog.text.count(f"15.4u0 (5.14.21-150400.24.1): {warning}") == 2
+    assert caplog.text.count(f"15.5u0 (5.14.21-150400.24.1): {warning}") == 2
