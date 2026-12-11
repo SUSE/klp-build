@@ -8,17 +8,21 @@ import inspect
 import json
 import logging
 import re
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 import tests.utils as tests_utils
+from klpbuild.klplib import symbol_checker
 from klpbuild.klplib import utils
-from klpbuild.klplib.affected_file import AffectedFile
+from klpbuild.klplib.affected_file import AffectedFile, AffectedModule
 from klpbuild.klplib.codestream import Codestream
 from klpbuild.klplib.codestreams_data import load_codestreams
 from klpbuild.klplib.klpr_macros import (ALL_MACROS, SIMPLE_MACROS,
                                          STATIC_CALL_MACROS)
 from klpbuild.plugins.extract import (
+    cmd_args,
     extract,
     collect_static_macro_variants,
     find_compile_command,
@@ -760,3 +764,80 @@ def test_split_compile_command_drops_whole_options_only():
 
     assert split_compile_command(process_make_output(cmd)) == [
         "-march=z196x", "-fdump-ipa-clones-extra", "-c", "a.c"]
+
+
+def _cmd_args_inputs(tmp_path):
+    def find_obj_path(arch, mod):
+        # With klp_data the kernel binaries may not be downloaded
+        raise FileNotFoundError(mod)
+
+    cs = SimpleNamespace(
+        needs_ibt=lambda: False,
+        full_cs_name=lambda: "15.4u0",
+        lp_out_file=lambda lp, f: f"{lp}_{f}",
+        get_obj_dir=lambda arch: tmp_path / "obj",
+        get_ipa_file=lambda f, arch: tmp_path / "ipa",
+        get_boot_dir=lambda arch: tmp_path / "boot",
+        get_boot_filename=lambda f: f,
+        get_file_mod=lambda f, arch: AffectedModule.vmlinux(),
+        find_obj_path=find_obj_path,
+    )
+    fdata = SimpleNamespace(affected_symbols={"foo"})
+    args = ("lp", cs, "test.c", tmp_path, fdata, "gcc -c test.c", [], tmp_path)
+    return cs, args
+
+
+def test_cmd_args_kernel_binaries(monkeypatch, tmp_path):
+    cs, args = _cmd_args_inputs(tmp_path)
+
+    # klp-ccp reads the symbols from symbols.db, it doesn't need the kernel
+    # binaries nor the symvers, only the name of the patched object
+    monkeypatch.setattr("klpbuild.plugins.extract.klp_data_in_use", lambda: True)
+    _, env = cmd_args(*args)
+    assert env["KCP_ARCH"] == "x86_64" and env["KCP_CODESTREAM"] == "15.4u0"
+    assert env["KCP_PATCHED_OBJ"] == "vmlinux"
+    assert "KCP_MOD_SYMVERS" not in env
+
+    cs.get_file_mod = lambda f, arch: AffectedModule("fs/ext4/ext4")
+    _, env = cmd_args(*args)
+    assert env["KCP_PATCHED_OBJ"] == "ext4"
+
+    # symbols.db knows the module of nvme-core.ko as nvme_core
+    cs.get_file_mod = lambda f, arch: AffectedModule("drivers/nvme/host/nvme-core")
+    _, env = cmd_args(*args)
+    assert env["KCP_PATCHED_OBJ"] == "nvme_core"
+
+    # ELF backend (forced, or klp_data is not available): klp-ccp parses the
+    # kernel binaries, so they must be resolved
+    monkeypatch.setattr("klpbuild.plugins.extract.klp_data_in_use", lambda: False)
+    cs.get_file_mod = lambda f, arch: AffectedModule.vmlinux()
+    cs.find_obj_path = lambda arch, mod: Path("lib/modules/vmlinux")
+    _, env = cmd_args(*args)
+    assert "KCP_ARCH" not in env and "KCP_CODESTREAM" not in env
+    assert env["KCP_PATCHED_OBJ"].endswith("lib/modules/vmlinux")
+    assert env["KCP_MOD_SYMVERS"].endswith("symvers.gz")
+
+
+def test_cmd_args_klp_data_dir(klp_data, monkeypatch, tmp_path):
+    cs, args = _cmd_args_inputs(tmp_path)
+    monkeypatch.setattr(symbol_checker, "get_datadir", lambda arch=None: Path("/data"))
+
+    # symbols.db found through KLP_DATA_DIR: klp-ccp gets it unchanged
+    monkeypatch.setenv("KLP_DATA_DIR", "/user/dir")
+    _, env = cmd_args(*args)
+    assert env["KLP_DATA_DIR"] == "/user/dir"
+
+    # Not in KLP_DATA_DIR but in the data_dir of klp-build: klp-ccp must read
+    # the same symbols.db as klp-build
+    symbol_checker._klp_data_source.cache_clear()
+    klp_data.needs_data_dir = True
+    _, env = cmd_args(*args)
+    assert env["KLP_DATA_DIR"] == "/data"
+
+    # ELF backend: klp-ccp doesn't use symbols.db, nothing is added
+    symbol_checker._klp_data_source.cache_clear()
+    monkeypatch.setenv("KLPBUILD_NO_KLP_DATA", "1")
+    monkeypatch.delenv("KLP_DATA_DIR")
+    cs.find_obj_path = lambda arch, mod: Path("lib/modules/vmlinux")
+    _, env = cmd_args(*args)
+    assert "KLP_DATA_DIR" not in env

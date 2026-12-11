@@ -20,12 +20,16 @@ from lxml import etree
 from natsort import natsorted
 from osctiny import Osc
 
-from klpbuild.klplib.affected_file import AffectedModule
 from klpbuild.klplib.codestream import Codestream
 from klpbuild.klplib.config import get_workers
+from klpbuild.klplib.symbol_checker import get_symbol_checker
 from klpbuild.klplib.utils import ARCH, ARCHS, get_all_symbols_from_object, get_datadir
 
 logging.getLogger("osctiny").setLevel(logging.WARNING)
+
+# The devel packages: kernel-(default|rt)-devel, kernel-(default|rt)-livepatch-devel
+# and kernel-default-kgraft-devel.
+DEVEL_RPM_REGEX = re.compile(r"kernel-(default|rt)-((livepatch|kgraft)-)?devel-")
 
 
 # Dataclass for storing rpm related data
@@ -104,7 +108,14 @@ def get_project_names(osc, lp_name, lp_filter):
     return natsorted(names, key=itemgetter(1))
 
 
-def get_cs_packages(cs_list, dest):
+def get_cs_packages(cs_list, dest, also_binaries=False):
+    """
+    Return the list of the kernel rpms to download for cs_list.
+
+    The devel packages are always returned. The base kernel package, which
+    contains vmlinux and the modules, is only returned if also_binaries is
+    set, since it's not needed when the klp_data symbol backend is used.
+    """
     rpms = []
     i = 1
 
@@ -137,6 +148,9 @@ def get_cs_packages(cs_list, dest):
                 else:
                     rpm = file[0]
 
+                if not also_binaries and not DEVEL_RPM_REGEX.match(rpm):
+                    continue
+
                 rpms.append(RPMData(i, osc, cs, cs.get_project_name(),
                                     cs.get_repo(), arch, cs.get_package_name(),
                                     rpm, dest))
@@ -146,20 +160,12 @@ def get_cs_packages(cs_list, dest):
 
 
 def find_missing_symbols(cs, arch, lp_mod_path):
-    vmlinux_path = get_datadir(arch) / cs.find_obj_path(arch, AffectedModule.VMLINUX)
-    vmlinux_syms = get_all_symbols_from_object(vmlinux_path, True)
-
     # Get list of UNDEFINED symbols from the livepatch module
     lp_und_symbols = get_all_symbols_from_object(lp_mod_path, False)
 
-    missing_syms = []
     # Find all UNDEFINED symbols that exists in the livepatch module that
     # aren't defined in the vmlinux
-    for sym in lp_und_symbols:
-        if sym not in vmlinux_syms:
-            missing_syms.append(sym)
-
-    return missing_syms
+    return get_symbol_checker(cs).missing_in_vmlinux(arch, lp_und_symbols)
 
 
 def validate_livepatch_module(cs, arch, rpm_dir, rpm):
@@ -281,11 +287,11 @@ def extract_rpms(data: RPMData, total: int):
                  data.cs.full_cs_name(), data.rpm)
 
 
-def download_cs_rpms(cs_list):
+def download_cs_rpms(cs_list, also_binaries=False):
     dest = get_datadir()/"kernel-rpms"
     dest.mkdir(exist_ok=True, parents=True)
 
-    rpms = get_cs_packages(cs_list, dest)
+    rpms = get_cs_packages(cs_list, dest, also_binaries)
 
     logging.info("Downloading %s rpms...", len(rpms))
     do_work(download_and_extract, rpms)
@@ -293,19 +299,28 @@ def download_cs_rpms(cs_list):
     # Create a list of paths pointing to lib/modules for each downloaded
     # codestream
     for cs in cs_list:
-        # Use the SLE .config
-        shutil.copy(Path(cs.get_boot_dir(), cs.get_boot_filename("config")),
-                    Path(cs.get_obj_dir(), ".config"))
+        # Use the SLE .config. It's in the base kernel package, so it's not
+        # available if only the devel packages were downloaded. In this case,
+        # keep the one shipped in the devel package.
+        boot_config = Path(cs.get_boot_dir(), cs.get_boot_filename("config"))
+        if boot_config.is_file():
+            shutil.copy(boot_config, Path(cs.get_obj_dir(), ".config"))
 
         # Recreate the build link to enable us to test the generated LP
         mod_path = cs.get_kernel_build_path(ARCH)
-        mod_path.unlink()
+        mod_path.unlink(missing_ok=True)
+        mod_path.parent.mkdir(parents=True, exist_ok=True)
         os.symlink(cs.get_obj_dir(), mod_path)
 
     # Create symlink from lib to usr/lib so we can use virtme on the
-    # extracted kernels
+    # extracted kernels. The lib directory only exists if the base kernel
+    # package was extracted.
+    lib = get_datadir()/ARCH/"lib"
     usr_lib = get_datadir()/ARCH/"usr"/"lib"
-    if not usr_lib.exists():
-        usr_lib.symlink_to(get_datadir()/ARCH/"lib")
+    if lib.exists() and not usr_lib.exists():
+        usr_lib.symlink_to(lib)
 
-    logging.info("Finished extract vmlinux and modules...")
+    if also_binaries:
+        logging.info("Finished extract vmlinux and modules...")
+    else:
+        logging.info("Finished extract the devel packages...")

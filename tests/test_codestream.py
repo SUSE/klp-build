@@ -6,6 +6,7 @@
 import pytest
 
 from klpbuild.klplib.codestream import Codestream
+from klpbuild.klplib.symbol_checker import ElfSymbolChecker
 from klpbuild.klplib.utils import ARCHS
 
 
@@ -150,14 +151,22 @@ def test_check_symbol_archs_skips_given_arch(monkeypatch):
 
     checked = []
 
-    def fake_check(self, arch, mod, symbols, check_patchable):
+    def fake_check(self, arch, mod, symbols, check_patchable=False):  # pylint: disable=unused-argument
         checked.append(arch)
         return [f"{arch}_sym"]
 
-    monkeypatch.setattr(Codestream, "_Codestream__check_symbol", fake_check)
+    monkeypatch.setattr(ElfSymbolChecker, "missing_symbols", fake_check)
 
     ret = cs.check_symbol_archs(["x86_64", "ppc64le", "s390x"], "vmlinux", ["sym"],
                                 "ppc64le", False)
 
     assert sorted(checked) == ["s390x", "x86_64"]
     assert set(ret) == {"s390x", "x86_64"}
+
+
+def test_find_obj_path_missing_vmlinux(monkeypatch, tmp_path):
+    monkeypatch.setattr("klpbuild.klplib.codestream.get_datadir", lambda arch="": tmp_path / arch)
+
+    cs = Codestream("15.7u5", kernel="6.4.0-150700.53.19")
+    with pytest.raises(FileNotFoundError, match="--also-binaries"):
+        cs.find_obj_path("x86_64", "vmlinux")

@@ -55,6 +55,11 @@ Download all the missing supported codestreams data.
 .B --force
 Re-download also codestream that are not missing.
 .TP
+.B --also-binaries
+Also download the kernel binaries (vmlinux and modules). They are not needed when the symbols are
+checked with klp_data, so by default only the devel packages are downloaded. Required by the ELF
+checks (see KLPBUILD_NO_KLP_DATA).
+.TP
 .B --cleanup-obsolete
 Clean up the obsolete data generated for unsupported code streams.
 .TP
@@ -136,6 +141,10 @@ Upstream commit SHA(s) to check patches for.
 .TP
 .B --download
 Download missing codestreams data.
+.TP
+.B --also-binaries
+Also download the kernel binaries (vmlinux and modules). See the same option of
+.BR data .
 .TP
 .BI --conf " CONF"
 Helps to check only the codestreams that have this config set.
@@ -325,6 +334,33 @@ Build architecture.
 .BI --filter
 Required. Needs to specify only specific codestream.
 .RE
+.SH ENVIRONMENT
+.TP
+.B KLPBUILD_NO_KLP_DATA
+Set it (to anything but an empty string, 0, false or no) to check the symbols and
+modules, and to run klp-ccp, by parsing the kernel binaries, instead of using the
+pre-synced
+.I symbols.db
+through the klp_data bindings. The kernel binaries (vmlinux and modules) are then
+needed, see the
+.B --also-binaries
+option of
+.B data
+and
+.BR scan .
+.TP
+.B KLP_DATA_DIR
+Directory containing the
+.I symbols.db
+populated by
+.B "klp-data pull"
+or
+.BR "klp-data sync" .
+If it is not set, or
+.I symbols.db
+is not there, the data directory of
+.B klp-build
+is searched instead.
 .SH FILES
 .TP
 .I ~/.config/klp-build/config

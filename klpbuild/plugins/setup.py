@@ -18,6 +18,7 @@ from klpbuild.klplib.codestreams_data import (
     store_codestreams,
 )
 from klpbuild.klplib.supported import get_supported_codestreams
+from klpbuild.klplib.symbol_checker import get_symbol_checker, klp_data_in_use, require_covered
 from klpbuild.klplib.templ import generate_commit_msg_file
 from klpbuild.klplib.utils import data_lock
 from klpbuild.plugins.scan import scan
@@ -126,6 +127,11 @@ def run(lp_name, lp_filter, no_check, archs, cve, conf, module, file_funcs,
                      conf_mod_file_funcs)
 
     setup_archs(codestreams)
+
+    # Only the architectures affected by the livepatch matter, so check them
+    # once the others were dropped from the codestreams.
+    require_covered(codestreams)
+
     with data_lock():
         setup_project_files(lp_name, codestreams, full_checks)
 
@@ -205,7 +211,9 @@ def setup_codestreams(lp_name, data):
                                                     data["archs"],
                                                     utils.get_workdir(lp_name),
                                                     data.get("extra_patches", []),
-                                                    commits=data.get("commits", []))
+                                                    commits=data.get("commits", []),
+                                                    # The ELF checks need the kernel binaries
+                                                    also_binaries=not klp_data_in_use())
 
     # Add new codestreams names to the already existing list, skipping
     # duplicates
@@ -229,6 +237,8 @@ def setup_project_files(lp_name, codestreams, full_checks):
     # Setup the missing codestream info needed
     for cs in codestreams:
         syms_to_be_checked = {}
+        # The (module, arch) pairs already checked by __setup_check_mod
+        checked_mods = set()
 
         # Check if the files and symbols exist in the respective codestream directories
         for f, fdata in cs.files.copy().items():
@@ -249,7 +259,7 @@ def setup_project_files(lp_name, codestreams, full_checks):
             # get reworked to store per-arch values.
             for arch in sorted(archs, reverse=True):
                 mod = cs.get_file_mod(f, arch)
-                __setup_check_mod(cs, mod, arch)
+                __setup_check_mod(cs, mod, arch, checked_mods)
 
             # append the current symbols and module to any previously set ones.
             # Key by the module's bare name (not the AffectedModule itself) so
@@ -289,18 +299,18 @@ def __setup_check_file(cs, file):
                         cs.full_cs_name(), cs.kernel, ipa_f)
 
 
-def __setup_check_mod(cs, mod, arch):
+def __setup_check_mod(cs, mod, arch, checked_mods):
     # ``mod`` is an :class:`AffectedModule` returned by ``cs.get_file_mod()``.
-    # Skip if the on-disk path is already cached for this arch on this object;
-    # ``find_obj_path`` will populate the cache and the supportedness check
-    # only needs to fire once per (codestream, module, arch) tuple.
-    if mod.get_obj_path(arch):
+    # The supportedness check only needs to fire once per (codestream, module,
+    # arch) tuple, and ``checked_mods`` holds the pairs already checked for
+    # ``cs``. It's tracked here since the klp_data backend doesn't resolve,
+    # nor cache, the object paths.
+    if (mod.name, arch) in checked_mods:
         return
-
-    mod_path = cs.find_obj_path(arch, mod.name)
+    checked_mods.add((mod.name, arch))
 
     # Validate if the module being livepatched is supported or not
-    if utils.check_module_unsupported(arch, mod_path):
+    if get_symbol_checker(cs).module_unsupported(arch, mod.name):
         logging.warning("%s (%s): Module %s is not supported by SLE",
                         cs.full_cs_name(), cs.kernel, mod.name)
 

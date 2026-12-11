@@ -31,6 +31,7 @@ from klpbuild.klplib.kernel import (
     abort_patch, create_lp_branch, delete_lp_branch, apply_patch,
 )
 from klpbuild.klplib.klpr_macros import ALL_MACROS as KLPR_MACROS
+from klpbuild.klplib.symbol_checker import klp_data_dir, klp_data_in_use, require_covered
 from klpbuild.klplib.templ import generate_livepatches
 
 PLUGIN_CMD = "extract"
@@ -633,22 +634,48 @@ def cmd_args(lp_name, cs, fname, out_dir, fdata, cmd, avoid_ext, sdir, klp_ccp_a
 
     # Needed, otherwise threads would interfere with each other
     env = os.environ.copy()
-    obj = cs.get_file_mod(fname, klp_ccp_arch)
-
-    # ``find_obj_path`` resolves and caches the per-arch path on ``obj``; we
-    # rely on the path having been populated earlier (during setup), but call
-    # it here as a safety net so a missing cache entry does not crash.
-    obj_path = obj.get_obj_path(klp_ccp_arch) or str(cs.find_obj_path(klp_ccp_arch, obj.name))
 
     env["KCP_KLP_CONVERT_EXTS"] = "1" if cs.needs_ibt() else "0"
-    env["KCP_MOD_SYMVERS"] = str(Path(cs.get_boot_dir(klp_ccp_arch), f'{cs.get_boot_filename("symvers")}.gz'))
     env["KCP_KBUILD_ODIR"] = str(cs.get_obj_dir(klp_ccp_arch))
-    env["KCP_PATCHED_OBJ"] = str(utils.get_datadir(klp_ccp_arch) / obj_path)
     env["KCP_KBUILD_SDIR"] = str(sdir)
     env["KCP_IPA_CLONES_DUMP"] = str(cs.get_ipa_file(fname, klp_ccp_arch))
     env["KCP_WORK_DIR"] = str(out_dir)
     env["KCP_READELF"] = "readelf"
     env["KCP_RENAME_PREFIX"] = "klp"
+
+    obj = cs.get_file_mod(fname, klp_ccp_arch)
+
+    if not klp_data_in_use():
+        # klp-ccp parses the kernel binaries and the symvers, which come in the
+        # base kernel package. Don't pass the arch and the codestream, so that
+        # klp-ccp doesn't use symbols.db, and both tools parse the kernel
+        # binaries. This follows the symbol backend used for the symbol checks,
+        # so it also applies when klp_data is not available.
+        #
+        # ``find_obj_path`` resolves and caches the per-arch path on ``obj``; we
+        # rely on the path having been populated earlier (during setup), but call
+        # it here as a safety net so a missing cache entry does not crash.
+        obj_path = obj.get_obj_path(klp_ccp_arch) or str(cs.find_obj_path(klp_ccp_arch, obj.name))
+        env["KCP_PATCHED_OBJ"] = str(utils.get_datadir(klp_ccp_arch) / obj_path)
+        env["KCP_MOD_SYMVERS"] = str(Path(cs.get_boot_dir(klp_ccp_arch),
+                                          f'{cs.get_boot_filename("symvers")}.gz'))
+    else:
+        # klp-ccp needs the arch and the codestream to look up the symbols in
+        # symbols.db, so it doesn't read the kernel binaries nor the symvers,
+        # which may not be downloaded. It still needs KCP_PATCHED_OBJ to know the
+        # name of the patched object, so pass just the name, without resolving a
+        # path. symbols.db stores the module names with underscores, like the
+        # kernel.
+        env["KCP_ARCH"] = klp_ccp_arch
+        env["KCP_CODESTREAM"] = cs.full_cs_name()
+        env["KCP_PATCHED_OBJ"] = obj.lp_module_name
+
+        # klp-ccp only looks for symbols.db in KLP_DATA_DIR. Point it to where
+        # klp-build found it if it was somewhere else, so that both tools read
+        # the same symbols.db.
+        data_dir = klp_data_dir()
+        if data_dir:
+            env["KLP_DATA_DIR"] = data_dir
 
     # List of symbols that are currently not resolvable for klp-ccp
     avoid_syms = [
@@ -889,6 +916,8 @@ def start_extract(lp_name, lp_filter, no_patches, avoid_ext, klp_ccp_arch):
         else:
             logging.error("No codestreams found")
         sys.exit(1)
+
+    require_covered(working_cs)
 
     # Make it perform better by spawning a process function per
     # cs/file/funcs tuple, instead of spawning a thread per codestream
