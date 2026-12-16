@@ -47,7 +47,6 @@ setuptools.setup(
         "pyelftools",
         "zstandard",
         "python-bugzilla",
-        "file-magic",
         "tabulate",
         "termcolor"
     ],

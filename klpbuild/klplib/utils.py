@@ -16,8 +16,6 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import git
-import magic
-
 import zstandard
 from elftools.common.utils import bytes2str
 from elftools.elf.elffile import ELFFile
@@ -173,26 +171,32 @@ def get_elf_modinfo_entry(elffile, conf):
     return ""
 
 
+GZIP_MAGIC = b"\x1f\x8b"
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+XZ_MAGIC = b"\xfd7zXZ\x00"
+ELF_MAGIC = b"\x7fELF"
+
+
 def get_elf_object(obj):
     with open(obj, "rb") as f:
         data = f.read()
 
-    mime = magic.detect_from_filename(obj)
-
-    if "gzip" in mime.mime_type:
-        io_bytes = io.BytesIO(gzip.decompress(data))
-    elif "zstd" in mime.mime_type:
+    if data.startswith(GZIP_MAGIC):
+        data = gzip.decompress(data)
+    elif data.startswith(ZSTD_MAGIC):
+        # Use a streaming reader, since the frame might not contain the
+        # decompressed size
         dctx = zstandard.ZstdDecompressor()
-        io_bytes = io.BytesIO(dctx.decompress(data))
-    elif "x-xz" in mime.mime_type:
-        io_bytes = io.BytesIO(lzma.decompress(data))
-    # Modules are x-object, while vmlinux is x-executable
-    elif "x-object" in mime.mime_type or "x-executable" in mime.mime_type:
-        io_bytes = io.BytesIO(data)
-    else:
+        with dctx.stream_reader(io.BytesIO(data)) as reader:
+            data = reader.read()
+    elif data.startswith(XZ_MAGIC):
+        data = lzma.decompress(data)
+
+    # Both modules (ET_REL) and vmlinux (ET_EXEC) are ELF files
+    if not data.startswith(ELF_MAGIC):
         raise RuntimeError(f"File {obj} with unknown format")
 
-    return ELFFile(io_bytes)
+    return ELFFile(io.BytesIO(data))
 
 
 # Load the ELF object and return all symbols
