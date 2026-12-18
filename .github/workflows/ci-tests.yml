@@ -28,7 +28,7 @@ jobs:
       run: |
         zypper --gpg-auto-import-keys addrepo https://download.opensuse.org/repositories/home:/fgonzalez/openSUSE_Tumbleweed/home:fgonzalez.repo
         zypper --gpg-auto-import-keys refresh
-        zypper --non-interactive install --no-confirm git-fs python3-devel git python3-pytest tox python3-magic
+        zypper --non-interactive install --no-confirm git-fs python3-devel git python3-pytest tox
 
     - name: Run pylint
       run: >
